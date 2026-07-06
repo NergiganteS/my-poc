@@ -1,0 +1,59 @@
+# ============================================================
+# GitHub Actions workflow —— 放到你自己的 GitHub 仓库
+# 文件位置：你的仓库/.github/workflows/sync-poc.yml
+#
+# 作用：定期从 adysec/nuclei_poc 拉 poc_high_quality，同步到你自己的仓库。
+#       在 GitHub 服务器执行(同源访问 adysec 必通)，你只需建个空仓库放这个文件。
+#
+# 建仓库步骤：
+#   1. 在 GitHub 新建空仓库(如 my-poc)，public 即可
+#   2. 把本文件放到 仓库/.github/workflows/sync-poc.yml
+#   3. 启用 Actions：仓库 Settings → Actions → General → 允许
+#   4. 首次手动触发：Actions 页 → Sync POC → Run workflow
+#
+# 触发频率：每月1日 + 支持手动触发(workflow_dispatch)
+# ============================================================
+name: Sync POC
+
+on:
+  schedule:
+    # 每月1日 00:00 UTC (北京时间 08:00)
+    - cron: '0 0 1 * *'
+  workflow_dispatch:  # 允许手动触发
+
+permissions:
+  contents: write  # 允许 push 到本仓库
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout 本仓库
+        uses: actions/checkout@v4
+
+      - name: Sparse clone adysec/nuclei_poc
+        run: |
+          git clone --depth=1 --filter=blob:none --sparse https://github.com/adysec/nuclei_poc.git src
+          cd src
+          git sparse-checkout set poc_high_quality
+          git checkout
+
+      - name: 同步 poc_high_quality 到本仓库
+        run: |
+          # 删旧目录(如有)再复制，保持与上游一致
+          rm -rf poc_high_quality
+          cp -r src/poc_high_quality .
+          # 删除临时源仓库
+          rm -rf src
+
+      - name: Commit & Push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add poc_high_quality
+          if git diff --staged --quiet; then
+            echo "无变化，跳过提交"
+          else
+            git commit -m "sync poc_high_quality from adysec/nuclei_poc @ $(date -u +'%Y-%m-%d')"
+            git push
+          fi
